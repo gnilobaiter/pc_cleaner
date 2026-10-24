@@ -12,6 +12,12 @@ def test_get_temp_dirs_skips_untrusted_environment_roots(monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", r"D:\\Users\\Tester\\AppData\\Local")
     monkeypatch.setenv("APPDATA", r"D:\\Users\\Tester\\AppData\\Roaming")
     monkeypatch.setenv("PROGRAMDATA", r"D:\\ProgramData")
+    monkeypatch.setenv("TEMP", r"D:\\Users\\Tester\\Temp")
+    monkeypatch.setenv("TMP", r"D:\\Users\\Tester\\Temp")
+    monkeypatch.setattr(config, "_windows_directory", lambda: r"C:\Windows")
+    monkeypatch.setattr(
+        config, "get_trusted_roots", lambda: (r"C:\Windows", r"C:\Users\Real")
+    )
 
     directories = config.get_temp_dirs()
 
@@ -62,29 +68,57 @@ def test_new_cleanup_candidates_have_safe_confirmation_defaults():
     assert directories["System Error Reporting"] is True
 
 
-def test_matching_entries_only_returns_existing_directories(tmp_path):
+def test_glob_targets_only_return_existing_directories(tmp_path, monkeypatch):
     cache = tmp_path / "Product2026.2" / "caches"
     cache.mkdir(parents=True)
-    (tmp_path / "Product2025.1" / "caches.txt").parent.mkdir()
+    (tmp_path / "Product2025.1").mkdir()
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    target = {
+        "name": "IDE Cache",
+        "path": r"%LOCALAPPDATA%\*\caches",
+        "description": "description",
+        "confirm": True,
+    }
 
-    entries = config._matching_entries(
-        "IDE Cache", str(tmp_path), "*/caches", "description", True
+    assert config._expand_entry(target) == [
+        ("IDE Cache (Product2026.2)", str(cache), "description", True)
+    ]
+
+
+def test_version_is_v2_0_0():
+    assert config.VERSION == "v2.0.0"
+
+
+def test_targets_with_unset_variables_are_dropped(monkeypatch):
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    target = {"name": "X", "path": r"%LOCALAPPDATA%\x", "description": "d"}
+
+    assert config._expand_entry(target) == []
+
+
+def test_default_variables_are_used_when_environment_is_missing(monkeypatch):
+    monkeypatch.delenv("SystemRoot", raising=False)
+    target = {"name": "X", "path": r"%SystemRoot%\Temp", "description": "d"}
+
+    assert config._expand_entry(target) == [("X", r"C:\Windows\Temp", "d", False)]
+
+
+def test_cleanup_targets_file_is_valid_and_has_no_duplicates():
+    targets = config._load_targets()
+    names = [target["name"] for target in targets]
+
+    assert len(names) == len(set(names))
+    assert all(
+        set(target) <= {"name", "path", "description", "confirm"}
+        and target["path"].startswith("%")
+        for target in targets
     )
 
-    assert entries == [("IDE Cache", str(cache), "description", True)]
 
-    distinguished = config._matching_entries(
-        "IDE Cache", str(tmp_path), "*/caches", "description", True, True
-    )
-    assert distinguished[0][0] == "IDE Cache (Product2026.2)"
+def test_targets_are_read_from_pyinstaller_bundle(monkeypatch, tmp_path):
+    monkeypatch.setattr(config.sys, "_MEIPASS", str(tmp_path), raising=False)
 
-
-def test_version_is_v1_2_1():
-    assert config.VERSION == "v1.2.1"
-
-
-def test_matching_entries_returns_empty_without_base():
-    assert config._matching_entries("Cache", "", "*", "description", False) == []
+    assert config._targets_path() == tmp_path / "src"
 
 
 def test_trusted_path_skips_empty_roots_and_cross_drive_errors(monkeypatch):
@@ -130,3 +164,34 @@ def test_reparse_free_path_rejects_reparse_ancestor(monkeypatch):
 
 def test_reparse_free_path_rejects_paths_outside_root():
     assert config.is_reparse_free_path(r"D:\Elsewhere", r"C:\Trusted") is False
+
+
+def test_get_temp_dirs_includes_redirected_temp_variables(monkeypatch, tmp_path):
+    local = tmp_path / "Local"
+    redirected = tmp_path / "Redirected"
+    redirected.mkdir()
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    monkeypatch.setenv("TEMP", str(redirected))
+    monkeypatch.setenv("TMP", str(redirected))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setattr(config, "_windows_directory", lambda: r"C:\Windows")
+    monkeypatch.setattr(config, "get_trusted_roots", lambda: (str(tmp_path),))
+
+    names = [name for name, _, _, _ in config.get_temp_dirs()]
+
+    assert names.count("User Temp (%TEMP%)") == 1
+    assert "User Temp (%TMP%)" not in names
+
+
+def test_get_skipped_dirs_reports_existing_untrusted_targets(monkeypatch, tmp_path):
+    local = tmp_path / "Local"
+    (local / "Temp").mkdir(parents=True)
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    monkeypatch.setenv("TEMP", str(local / "Temp"))
+    monkeypatch.setenv("TMP", "")
+    monkeypatch.setattr(config, "_windows_directory", lambda: r"C:\Windows")
+    monkeypatch.setattr(config, "get_trusted_roots", lambda: (r"C:\Windows",))
+
+    skipped = {name for name, _, _, _ in config.get_skipped_dirs()}
+
+    assert "User Temp" in skipped

@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import ctypes
-import shutil
+import os
 import stat
 import subprocess
 from pathlib import Path
 from typing import Optional
 
-from src.config import get_temp_dirs, is_trusted_cleanup_path
+from src.config import get_skipped_dirs, get_temp_dirs, is_trusted_cleanup_path
 from src.presets import PresetStore, cleanup_choice_key
 from src.utils import (
     convert_size,
@@ -42,6 +42,7 @@ class Cleaner:
         self.preset_store = preset_store
         self._preset_choices: dict[str, bool] = {}
         self._use_preset = False
+        self._skipped_items = 0
 
     def print_status(
         self, message: str, error: bool = False, emoji: str = "[🧹]"
@@ -68,6 +69,7 @@ class Cleaner:
             free_before = None
 
         fallback_size = 0
+        self._skipped_items = 0
         try:
             items = list(folder.iterdir())
             for item in items:
@@ -78,16 +80,16 @@ class Cleaner:
                             fallback_size += reparse_size
                     elif item.is_file() or item.is_symlink():
                         size = item.stat().st_size
-                        item.unlink()
-                        fallback_size += size
+                        if self._remove_file(item):
+                            fallback_size += size
                     elif item.is_dir():
                         if self._is_reparse_point(item):
                             continue
                         size = self.get_directory_size(item)
-                        shutil.rmtree(item)
-                        fallback_size += size
+                        if self._remove_tree(item):
+                            fallback_size += size
                 except PermissionError:
-                    pass
+                    self._skipped_items += 1
                 except Exception as error:  # noqa: BLE001
                     self.print_status(
                         f"Error processing {item}: {error}", error=True, emoji="[❗]"
@@ -97,6 +99,13 @@ class Cleaner:
                 f"Failed to process {folder}: {error}", error=True, emoji="[❗]"
             )
 
+        if self._skipped_items:
+            self.print_status(
+                f"Skipped {self._skipped_items} item(s) in use or protected "
+                f"in {folder}",
+                emoji="[💽]",
+            )
+
         if free_before is None:
             return fallback_size
         try:
@@ -104,6 +113,54 @@ class Cleaner:
         except OSError:
             return fallback_size
         return max(0, free_after - free_before)
+
+    def _remove_file(self, path: Path) -> bool:
+        for attempt in range(2):
+            try:
+                path.unlink()
+                return True
+            except FileNotFoundError:
+                return True
+            except OSError:
+                if attempt == 0:
+                    try:
+                        os.chmod(path, stat.S_IWRITE)
+                    except OSError:
+                        pass
+        self._skipped_items += 1
+        return False
+
+    def _remove_tree(self, directory: Path) -> bool:
+        """Delete everything possible; one locked file must not abort its siblings."""
+        complete = True
+        try:
+            with os.scandir(directory) as entries:
+                children = [Path(entry.path) for entry in entries]
+        except OSError:
+            self._skipped_items += 1
+            return False
+
+        for child in children:
+            if self._is_reparse_point(child):
+                if self._remove_safe_reparse_point(child) is None:
+                    complete = False
+            elif child.is_dir():
+                complete = self._remove_tree(child) and complete
+            else:
+                complete = self._remove_file(child) and complete
+
+        if not complete:
+            return False
+        try:
+            directory.rmdir()
+        except OSError:
+            try:
+                os.chmod(directory, stat.S_IWRITE)
+                directory.rmdir()
+            except OSError:
+                self._skipped_items += 1
+                return False
+        return True
 
     def _estimate_deletable_size(self, folder: Path) -> int:
         total_size = 0
@@ -267,6 +324,9 @@ class Cleaner:
         if self.preset_store is None:
             self.preset_store = PresetStore()
         saved_choices = self.preset_store.load()
+        warning = getattr(self.preset_store, "warning", None)
+        if saved_choices is not None and isinstance(warning, str):
+            self.print_status(warning, error=True, emoji="[❗]")
         if saved_choices is not None and get_yes_no("Use the last preset? (y/n): "):
             self._preset_choices = saved_choices
             self._use_preset = True
@@ -301,6 +361,13 @@ class Cleaner:
 
     def run(self) -> None:
         self._prepare_preset()
+        for name, path, _, _ in get_skipped_dirs():
+            self.print_status(
+                f"Skipping {name} ({path}): outside trusted folders or behind "
+                "a junction/symlink",
+                error=True,
+                emoji="[❗]",
+            )
         for name, path, description, needs_confirmation in get_temp_dirs():
             if needs_confirmation:
                 key = cleanup_choice_key(name, path)

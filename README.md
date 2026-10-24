@@ -134,20 +134,18 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
-### Tests
+### Checks and build
 
-All destructive filesystem deletion, Recycle Bin, DNS, input, preset, and CLI effects are isolated or mocked. CI enforces at least 95% line coverage.
+Everything runs through `make` in a local `.venv`:
 
 ```powershell
-python -m pip install -r requirements-test.txt
-python -m pytest tests --cov=src --cov=main --cov-report=term-missing --cov-fail-under=95
-python -m ruff check .
+make          # Ruff, format check, Vulture, pytest (95% coverage gate), then the build
+make lint     # Ruff + Vulture only
+make test     # pytest with the coverage gate
+make build    # checks first, then PyInstaller; never builds when a check fails
+make clean    # remove build artifacts and caches
 ```
 
-### Build
+The executable is created at `dist\PC_CLEANER.exe`. The cleanup list lives in `src/cleanup_targets.json` (path templates with `%VAR%` placeholders, optional `*` for per-profile folders) and is bundled into the exe with `--add-data`.
 
-```bat
-build.bat
-```
-
-The executable is created at `dist\PC_CLEANER.exe`.
+All destructive filesystem deletion, Recycle Bin, DNS, input, preset, and CLI effects are isolated or mocked.

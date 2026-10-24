@@ -1,3 +1,5 @@
+import os
+import stat
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,7 +27,9 @@ def test_clear_folder_deletes_contents_and_returns_size(tmp_path, monkeypatch):
     (nested / "item.bin").write_bytes(b"12345")
     monkeypatch.setattr("src.cleaner.has_access", lambda _: True)
     cleaner = Cleaner()
-    monkeypatch.setattr(cleaner, "_get_free_bytes", Mock(side_effect=[1_000_000, 1_000_008]))
+    monkeypatch.setattr(
+        cleaner, "_get_free_bytes", Mock(side_effect=[1_000_000, 1_000_008])
+    )
 
     deleted = cleaner.clear_folder(root, "Cache")
 
@@ -92,7 +96,7 @@ def test_dry_run_clear_folder_counts_directory_size(monkeypatch):
     monkeypatch.setattr("src.cleaner.has_access", lambda *_: True)
     monkeypatch.setattr(cleaner, "_is_reparse_point", lambda *_: False)
     monkeypatch.setattr(cleaner, "get_directory_size", lambda *_: 50)
-    monkeypatch.setattr("src.cleaner.shutil.rmtree", rmtree_mock)
+    monkeypatch.setattr(cleaner, "_remove_tree", rmtree_mock)
 
     assert cleaner.clear_folder(folder, "Cache") == 50
     rmtree_mock.assert_not_called()
@@ -314,7 +318,9 @@ def test_clear_folder_counts_removed_safe_reparse_point(monkeypatch):
     monkeypatch.setattr("src.cleaner.has_access", lambda *_: True)
     monkeypatch.setattr(cleaner, "_is_reparse_point", lambda path: path is item)
     monkeypatch.setattr(cleaner, "_remove_safe_reparse_point", lambda *_: 23)
-    monkeypatch.setattr(cleaner, "_get_free_bytes", Mock(side_effect=OSError("no volume")))
+    monkeypatch.setattr(
+        cleaner, "_get_free_bytes", Mock(side_effect=OSError("no volume"))
+    )
 
     assert cleaner.clear_folder(folder, "Cache") == 23
 
@@ -380,7 +386,7 @@ def test_clear_folder_rechecks_directory_before_recursive_delete(monkeypatch):
     monkeypatch.setattr("src.cleaner.has_access", lambda *_: True)
     monkeypatch.setattr(cleaner, "_is_reparse_point", becomes_reparse)
     monkeypatch.setattr(cleaner, "_get_free_bytes", Mock(return_value=0))
-    monkeypatch.setattr("src.cleaner.shutil.rmtree", rmtree_mock)
+    monkeypatch.setattr(cleaner, "_remove_tree", rmtree_mock)
 
     assert cleaner.clear_folder(folder, "Cache") == 0
     rmtree_mock.assert_not_called()
@@ -613,3 +619,177 @@ def test_run_continues_when_recycle_bin_api_fails(monkeypatch):
         "Failed to clean Recycle Bin" in call.args[0]
         for call in status_mock.call_args_list
     )
+
+
+def test_remove_tree_continues_past_locked_files_and_keeps_their_parents(
+    tmp_path, monkeypatch
+):
+    root = tmp_path / "temp"
+    nested = root / "nested"
+    nested.mkdir(parents=True)
+    locked = nested / "locked.tmp"
+    locked.write_bytes(b"1")
+    (nested / "free.tmp").write_bytes(b"2")
+    (root / "other.tmp").write_bytes(b"3")
+    cleaner = Cleaner()
+    original_unlink = Path.unlink
+
+    def unlink(self, *args, **kwargs):
+        if self.name == "locked.tmp":
+            raise PermissionError("in use")
+        return original_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+
+    assert cleaner._remove_tree(root) is False
+    assert sorted(path.name for path in root.rglob("*")) == [
+        "locked.tmp",
+        "nested",
+    ]
+    assert cleaner._skipped_items == 1
+
+
+def test_remove_file_clears_read_only_attribute(tmp_path):
+    path = tmp_path / "readonly.tmp"
+    path.write_bytes(b"1")
+    os.chmod(path, stat.S_IREAD)
+    cleaner = Cleaner()
+
+    assert cleaner._remove_file(path) is True
+    assert not path.exists()
+
+
+def test_clear_folder_removes_read_only_files_inside_subdirectories(
+    tmp_path, monkeypatch
+):
+    root = tmp_path / "cache"
+    nested = root / "nested"
+    nested.mkdir(parents=True)
+    readonly = nested / "readonly.tmp"
+    readonly.write_bytes(b"123")
+    os.chmod(readonly, stat.S_IREAD)
+    monkeypatch.setattr("src.cleaner.has_access", lambda _: True)
+    cleaner = Cleaner()
+    monkeypatch.setattr(cleaner, "_get_free_bytes", Mock(side_effect=OSError("n/a")))
+
+    assert cleaner.clear_folder(root, "Cache") == 3
+    assert list(root.iterdir()) == []
+
+
+def test_remove_file_reports_unremovable_file(tmp_path, monkeypatch):
+    path = tmp_path / "locked.tmp"
+    path.write_bytes(b"1")
+    monkeypatch.setattr(Path, "unlink", Mock(side_effect=PermissionError("locked")))
+    monkeypatch.setattr("src.cleaner.os.chmod", Mock(side_effect=OSError("denied")))
+    cleaner = Cleaner()
+
+    assert cleaner._remove_file(path) is False
+    assert cleaner._skipped_items == 1
+
+
+def test_remove_file_treats_vanished_file_as_removed(tmp_path):
+    assert Cleaner()._remove_file(tmp_path / "missing.tmp") is True
+
+
+def test_remove_tree_reports_unreadable_directory(tmp_path, monkeypatch):
+    monkeypatch.setattr("src.cleaner.os.scandir", Mock(side_effect=OSError("denied")))
+    cleaner = Cleaner()
+
+    assert cleaner._remove_tree(tmp_path) is False
+    assert cleaner._skipped_items == 1
+
+
+def test_remove_tree_keeps_directory_with_unsafe_reparse_child(tmp_path, monkeypatch):
+    root = tmp_path / "root"
+    (root / "junction").mkdir(parents=True)
+    cleaner = Cleaner()
+    monkeypatch.setattr(
+        cleaner, "_is_reparse_point", lambda path: path.name == "junction"
+    )
+
+    assert cleaner._remove_tree(root) is False
+    assert (root / "junction").exists()
+
+
+def test_remove_tree_reports_directory_that_cannot_be_removed(tmp_path, monkeypatch):
+    root = tmp_path / "root"
+    root.mkdir()
+    monkeypatch.setattr(Path, "rmdir", Mock(side_effect=OSError("in use")))
+    cleaner = Cleaner()
+
+    assert cleaner._remove_tree(root) is False
+    assert cleaner._skipped_items == 1
+
+
+def test_remove_tree_retries_rmdir_after_clearing_read_only(tmp_path, monkeypatch):
+    root = tmp_path / "root"
+    root.mkdir()
+    original_rmdir = Path.rmdir
+    calls = []
+
+    def rmdir(self):
+        calls.append(self)
+        if len(calls) == 1:
+            raise OSError("read-only")
+        return original_rmdir(self)
+
+    monkeypatch.setattr(Path, "rmdir", rmdir)
+
+    assert Cleaner()._remove_tree(root) is True
+    assert not root.exists()
+
+
+def test_clear_folder_reports_skipped_items(tmp_path, monkeypatch):
+    root = tmp_path / "cache"
+    root.mkdir()
+    (root / "locked.tmp").write_bytes(b"1")
+    monkeypatch.setattr("src.cleaner.has_access", lambda _: True)
+    cleaner = Cleaner()
+    status_mock = Mock()
+    monkeypatch.setattr(cleaner, "print_status", status_mock)
+    monkeypatch.setattr(cleaner, "_get_free_bytes", Mock(return_value=0))
+    monkeypatch.setattr(Path, "unlink", Mock(side_effect=PermissionError("locked")))
+    monkeypatch.setattr("src.cleaner.os.chmod", Mock())
+
+    cleaner.clear_folder(root, "Cache")
+
+    assert "Skipped 1 item(s)" in status_mock.call_args.args[0]
+
+
+def test_run_reports_cleanup_targets_rejected_by_trust_check(monkeypatch):
+    cleaner = Cleaner(preset_store=Mock(load=Mock(return_value=None), save=Mock()))
+    status_mock = Mock()
+    monkeypatch.setattr(cleaner, "print_status", status_mock)
+    monkeypatch.setattr(
+        "src.cleaner.get_skipped_dirs",
+        lambda: [("User Temp", r"C:\Users\X\AppData\Local\Temp", "d", False)],
+    )
+    monkeypatch.setattr("src.cleaner.get_temp_dirs", list)
+    monkeypatch.setattr("src.cleaner.get_user_confirmation", lambda *_: False)
+    monkeypatch.setattr("builtins.input", lambda *_: "")
+
+    cleaner.run()
+
+    assert any(
+        "Skipping User Temp" in call.args[0] and call.kwargs["error"]
+        for call in status_mock.call_args_list
+    )
+
+
+def test_native_api_accessors_return_windll_modules():
+    assert Cleaner._shell32() is not None
+    assert Cleaner._kernel32() is not None
+
+
+def test_prepare_preset_warns_about_old_schema_and_still_uses_it(monkeypatch):
+    store = Mock(load=Mock(return_value={"k": True}), warning="old schema v1")
+    cleaner = Cleaner(preset_store=store)
+    status_mock = Mock()
+    monkeypatch.setattr(cleaner, "print_status", status_mock)
+    monkeypatch.setattr("src.cleaner.get_yes_no", lambda _: True)
+
+    cleaner._prepare_preset()
+
+    assert cleaner._preset_choices == {"k": True}
+    assert cleaner._use_preset is True
+    assert status_mock.call_args_list[0].args[0] == "old schema v1"

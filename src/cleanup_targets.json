@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "group": "Windows and system cleanup",
+      "entries": [
+        {"name": "System Temp", "path": "%SystemRoot%\\Temp", "description": "Temporary system files"},
+        {"name": "Delivery Optimization", "path": "%SystemRoot%\\SoftwareDistribution\\DeliveryOptimization", "description": "Windows Update delivery optimization cache"},
+        {"name": "Windows Updates", "path": "%SystemRoot%\\SoftwareDistribution\\Download", "description": "Downloaded Windows Update files (may be downloaded again)", "confirm": true},
+        {"name": "Windows Logs", "path": "%SystemRoot%\\Logs", "description": "Windows diagnostic and update log files", "confirm": true},
+        {"name": "Event Logs", "path": "%SystemRoot%\\System32\\winevt\\Logs", "description": "Windows event log files (system and application logs)", "confirm": true},
+        {"name": "Prefetch", "path": "%SystemRoot%\\Prefetch", "description": "System prefetch files (may slow initial program loading if cleared)", "confirm": true},
+        {"name": "Live Kernel Reports", "path": "%SystemRoot%\\LiveKernelReports", "description": "System diagnostic reports", "confirm": true},
+        {"name": "Windows.old", "path": "%SystemRoot%\\..\\Windows.old", "description": "Previous Windows installation files (removes rollback option)", "confirm": true},
+        {"name": "Recycle Bin", "path": "%SystemDrive%\\$Recycle.Bin", "description": "Files in Recycle Bins on all drives (permanent deletion)", "confirm": true}
+      ]
+    },
+    {
+      "group": "Current-user temporary files and diagnostics",
+      "entries": [
+        {"name": "User Temp", "path": "%LOCALAPPDATA%\\Temp", "description": "Temporary user files in Local directory"},
+        {"name": "User Temp (LocalLow)", "path": "%USERPROFILE%\\AppData\\LocalLow\\Temp", "description": "Temporary user files in LocalLow directory"},
+        {"name": "User Cache", "path": "%USERPROFILE%\\.cache", "description": "Cache directory in the user profile (.cache)", "confirm": true},
+        {"name": "Thumbnail Cache", "path": "%LOCALAPPDATA%\\Microsoft\\Windows\\Explorer", "description": "File Explorer thumbnail and icon caches"},
+        {"name": "Internet Cache", "path": "%LOCALAPPDATA%\\Microsoft\\Windows\\INetCache", "description": "Windows internet cache"},
+        {"name": "Windows WebCache", "path": "%LOCALAPPDATA%\\Microsoft\\Windows\\WebCache", "description": "Windows web component cache"},
+        {"name": "Microsoft Store Cache", "path": "%LOCALAPPDATA%\\Packages\\Microsoft.WindowsStore_8wekyb3d8bbwe\\LocalCache", "description": "Microsoft Store local cache"},
+        {"name": "Crash Dumps", "path": "%LOCALAPPDATA%\\CrashDumps", "description": "Application crash dump files (removes diagnostic data)", "confirm": true},
+        {"name": "Windows Error Reporting", "path": "%LOCALAPPDATA%\\Microsoft\\Windows\\WER", "description": "Windows Error Reporting reports (removes diagnostic data)", "confirm": true},
+        {"name": "System Error Reporting", "path": "%PROGRAMDATA%\\Microsoft\\Windows\\WER", "description": "System-wide Windows Error Reporting reports", "confirm": true}
+      ]
+    },
+    {
+      "group": "Browser caches",
+      "entries": [
+        {"name": "Edge Cache", "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\Default\\Cache", "description": "Microsoft Edge browser cache", "confirm": true},
+        {"name": "Edge Code Cache", "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\Default\\Code Cache", "description": "Microsoft Edge JavaScript code cache", "confirm": true},
+        {"name": "Edge GPU Cache", "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\Default\\GPUCache", "description": "Microsoft Edge GPU cache", "confirm": true},
+        {"name": "Edge Service Worker Cache", "path": "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\Default\\Service Worker\\CacheStorage", "description": "Microsoft Edge service worker offline cache", "confirm": true},
+        {"name": "Chrome Cache", "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\Default\\Cache", "description": "Google Chrome browser cache", "confirm": true},
+        {"name": "Chrome Code Cache", "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\Default\\Code Cache", "description": "Google Chrome JavaScript code cache", "confirm": true},
+        {"name": "Chrome GPU Cache", "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\Default\\GPUCache", "description": "Google Chrome GPU cache", "confirm": true},
+        {"name": "Chrome Service Worker Cache", "path": "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\Default\\Service Worker\\CacheStorage", "description": "Google Chrome service worker offline cache", "confirm": true},
+        {"name": "Brave Cache", "path": "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\Default\\Cache", "description": "Brave browser cache", "confirm": true},
+        {"name": "Opera Cache", "path": "%LOCALAPPDATA%\\Opera Software\\Opera Stable\\Cache", "description": "Opera browser cache", "confirm": true},
+        {"name": "Firefox Cache", "path": "%LOCALAPPDATA%\\Mozilla\\Firefox\\Profiles\\*\\cache2", "description": "Mozilla Firefox profile cache", "confirm": true}
+      ]
+    },
+    {
+      "group": "Development tool caches",
+      "entries": [
+        {"name": "Pytest Cache", "path": "%USERPROFILE%\\.pytest_cache", "description": "Python pytest cache"},
+        {"name": "Ruff Cache", "path": "%USERPROFILE%\\.cache\\ruff", "description": "Ruff linter cache"},
+        {"name": "Mypy Cache", "path": "%USERPROFILE%\\.mypy_cache", "description": "Mypy type checker cache"},
+        {"name": "pip Cache", "path": "%LOCALAPPDATA%\\pip\\cache", "description": "Python pip package cache"},
+        {"name": "uv Cache", "path": "%LOCALAPPDATA%\\uv\\cache", "description": "uv Python package manager cache"},
+        {"name": "Poetry Cache", "path": "%LOCALAPPDATA%\\pypoetry\\Cache", "description": "Poetry Python package manager cache"},
+        {"name": "npm Cache", "path": "%LOCALAPPDATA%\\npm-cache", "description": "npm package manager cache"},
+        {"name": "Yarn Cache", "path": "%LOCALAPPDATA%\\Yarn\\Cache", "description": "Yarn package manager cache"},
+        {"name": "pnpm Cache", "path": "%LOCALAPPDATA%\\pnpm-cache", "description": "pnpm package manager cache"},
+        {"name": "Corepack Cache", "path": "%LOCALAPPDATA%\\node\\corepack", "description": "Node Corepack package manager cache"},
+        {"name": "Bun Cache", "path": "%LOCALAPPDATA%\\bun\\install\\cache", "description": "Bun JavaScript runtime cache"},
+        {"name": "NuGet HTTP Cache", "path": "%LOCALAPPDATA%\\NuGet\\v3-cache", "description": "NuGet downloaded package metadata and archives"},
+        {"name": "NuGet Plugins Cache", "path": "%LOCALAPPDATA%\\NuGet\\plugins-cache", "description": "NuGet credential and plugin cache"},
+        {"name": "Go Build Cache", "path": "%LOCALAPPDATA%\\go-build", "description": "Go compiler build cache (will be rebuilt)", "confirm": true},
+        {"name": "Cargo Registry Cache", "path": "%USERPROFILE%\\.cargo\\registry\\cache", "description": "Downloaded Rust crates (will be downloaded again)", "confirm": true},
+        {"name": "Gradle Cache", "path": "%USERPROFILE%\\.gradle\\caches", "description": "Gradle build and dependency cache", "confirm": true},
+        {"name": "Gradle Temp", "path": "%USERPROFILE%\\.gradle\\.tmp", "description": "Gradle temporary files", "confirm": true},
+        {"name": "Visual Studio Cache", "path": "%LOCALAPPDATA%\\Microsoft\\VisualStudio", "description": "Visual Studio local cache files", "confirm": true},
+        {"name": "VS Code Cache", "path": "%APPDATA%\\Code\\Cache", "description": "Visual Studio Code cache"},
+        {"name": "VS Code Cached Data", "path": "%APPDATA%\\Code\\CachedData", "description": "Visual Studio Code cached data"},
+        {"name": "VS Code Logs", "path": "%APPDATA%\\Code\\logs", "description": "Visual Studio Code log files"},
+        {"name": "JetBrains Cache", "path": "%LOCALAPPDATA%\\JetBrains\\*\\caches", "description": "JetBrains IDE indexes and caches (will be rebuilt)", "confirm": true},
+        {"name": "JetBrains Logs", "path": "%LOCALAPPDATA%\\JetBrains\\*\\log", "description": "JetBrains IDE log files"}
+      ]
+    },
+    {
+      "group": "Communication and media application caches",
+      "entries": [
+        {"name": "Discord Cache", "path": "%APPDATA%\\discord\\Cache", "description": "Discord application cache", "confirm": true},
+        {"name": "Discord Code Cache", "path": "%APPDATA%\\discord\\Code Cache", "description": "Discord JavaScript code cache", "confirm": true},
+        {"name": "Teams Cache", "path": "%APPDATA%\\Microsoft\\Teams\\Cache", "description": "Microsoft Teams application cache", "confirm": true},
+        {"name": "Slack Cache", "path": "%APPDATA%\\Slack\\Cache", "description": "Slack application cache", "confirm": true},
+        {"name": "Zoom Cache", "path": "%APPDATA%\\Zoom\\data", "description": "Zoom application data cache", "confirm": true},
+        {"name": "Spotify Cache", "path": "%LOCALAPPDATA%\\Spotify\\Data", "description": "Spotify downloaded data cache", "confirm": true},
+        {"name": "Adobe Media Cache", "path": "%APPDATA%\\Adobe\\Common\\Media Cache Files", "description": "Adobe media cache files", "confirm": true}
+      ]
+    },
+    {
+      "group": "Game launcher caches",
+      "entries": [
+        {"name": "Steam HTML Cache", "path": "%LOCALAPPDATA%\\Steam\\htmlcache", "description": "Steam embedded browser cache", "confirm": true},
+        {"name": "Steam Shader Cache", "path": "%LOCALAPPDATA%\\Steam\\shadercache", "description": "Steam shader cache (may recompile shaders)", "confirm": true},
+        {"name": "Epic Games Cache", "path": "%LOCALAPPDATA%\\EpicGamesLauncher\\Saved\\webcache", "description": "Epic Games Launcher web cache", "confirm": true},
+        {"name": "Battle.net Cache", "path": "%PROGRAMDATA%\\Battle.net\\Cache", "description": "Battle.net application cache", "confirm": true}
+      ]
+    },
+    {
+      "group": "Graphics caches",
+      "entries": [
+        {"name": "Direct3D Shader Cache", "path": "%LOCALAPPDATA%\\D3DSCache", "description": "Direct3D shader cache (may cause shader recompilation)", "confirm": true},
+        {"name": "NVIDIA GL Cache", "path": "%LOCALAPPDATA%\\NVIDIA\\GLCache", "description": "NVIDIA OpenGL cache (may cause shader recompilation)", "confirm": true},
+        {"name": "NVIDIA DX Cache", "path": "%LOCALAPPDATA%\\NVIDIA\\DXCache", "description": "NVIDIA DirectX cache (may cause shader recompilation)", "confirm": true},
+        {"name": "Intel Shader Cache", "path": "%LOCALAPPDATA%\\Intel\\ShaderCache", "description": "Intel GPU shader cache (may cause shader recompilation)", "confirm": true},
+        {"name": "AMD DX Cache", "path": "%LOCALAPPDATA%\\AMD\\DxCache", "description": "AMD DirectX shader cache (may cause shader recompilation)", "confirm": true}
+      ]
+    }
+  ]
+}
