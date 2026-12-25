@@ -46,6 +46,9 @@ def test_release_installs_project_and_bundles_metadata():
     makefile = Path("Makefile").read_text(encoding="utf-8")
 
     assert "tomllib.load" in workflow
+    version_check = workflow.split("  tests:", 1)[0]
+    assert "setup-python@" not in version_check
+    assert "CONFIG_VERSION=$(python3 -c" in version_check
     assert "version=$CONFIG_VERSION" in workflow
     assert 'pip install -e ".[test]"' in workflow
     assert 'pip install ".[build]"' in workflow

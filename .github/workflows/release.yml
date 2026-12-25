@@ -28,11 +28,6 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.11.9'
-
       - name: Check commit message, version and changed files
         id: check_version_and_files
         env:
@@ -40,7 +35,7 @@ jobs:
         run: |
           CHANGED_FILES=$(git diff --name-only HEAD^ HEAD)
           if MESSAGE_VERSIONS=$(grep -oP '(?<![[:alnum:].+-])v[0-9]+\.[0-9]+\.[0-9]+(?![[:alnum:].+-])' <<< "$COMMIT_MESSAGE") && grep -qE '(\.py$|^pyproject\.toml$)' <<< "$CHANGED_FILES"; then
-            CONFIG_VERSION=$(python -c 'import tomllib; print("v" + tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+            CONFIG_VERSION=$(python3 -c 'import tomllib; print("v" + tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
             if [ -z "$CONFIG_VERSION" ] || ! grep -Fxq "$CONFIG_VERSION" <<< "$MESSAGE_VERSIONS"; then
               echo "Commit message version does not match pyproject.toml"
               exit 1
