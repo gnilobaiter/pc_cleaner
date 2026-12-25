@@ -53,8 +53,8 @@
         {"name": "Ruff Cache", "path": "%USERPROFILE%\\.cache\\ruff", "description": "Ruff linter cache"},
         {"name": "Mypy Cache", "path": "%USERPROFILE%\\.mypy_cache", "description": "Mypy type checker cache"},
         {"name": "pip Cache", "path": "%LOCALAPPDATA%\\pip\\cache", "description": "Python pip package cache"},
-        {"name": "uv Cache", "path": "%LOCALAPPDATA%\\uv\\cache", "description": "uv Python package manager cache"},
-        {"name": "Poetry Cache", "path": "%LOCALAPPDATA%\\pypoetry\\Cache", "description": "Poetry Python package manager cache"},
+        {"name": "Poetry Artifact Cache", "path": "%LOCALAPPDATA%\\pypoetry\\Cache\\artifacts", "description": "Poetry downloaded package artifacts"},
+        {"name": "Poetry Repository Cache", "path": "%LOCALAPPDATA%\\pypoetry\\Cache\\cache", "description": "Poetry package repository cache"},
         {"name": "npm Cache", "path": "%LOCALAPPDATA%\\npm-cache", "description": "npm package manager cache"},
         {"name": "Yarn Cache", "path": "%LOCALAPPDATA%\\Yarn\\Cache", "description": "Yarn package manager cache"},
         {"name": "pnpm Cache", "path": "%LOCALAPPDATA%\\pnpm-cache", "description": "pnpm package manager cache"},
@@ -66,7 +66,6 @@
         {"name": "Cargo Registry Cache", "path": "%USERPROFILE%\\.cargo\\registry\\cache", "description": "Downloaded Rust crates (will be downloaded again)", "confirm": true},
         {"name": "Gradle Cache", "path": "%USERPROFILE%\\.gradle\\caches", "description": "Gradle build and dependency cache", "confirm": true},
         {"name": "Gradle Temp", "path": "%USERPROFILE%\\.gradle\\.tmp", "description": "Gradle temporary files", "confirm": true},
-        {"name": "Visual Studio Cache", "path": "%LOCALAPPDATA%\\Microsoft\\VisualStudio", "description": "Visual Studio local cache files", "confirm": true},
         {"name": "VS Code Cache", "path": "%APPDATA%\\Code\\Cache", "description": "Visual Studio Code cache"},
         {"name": "VS Code Cached Data", "path": "%APPDATA%\\Code\\CachedData", "description": "Visual Studio Code cached data"},
         {"name": "VS Code Logs", "path": "%APPDATA%\\Code\\logs", "description": "Visual Studio Code log files"},
@@ -81,7 +80,6 @@
         {"name": "Discord Code Cache", "path": "%APPDATA%\\discord\\Code Cache", "description": "Discord JavaScript code cache", "confirm": true},
         {"name": "Teams Cache", "path": "%APPDATA%\\Microsoft\\Teams\\Cache", "description": "Microsoft Teams application cache", "confirm": true},
         {"name": "Slack Cache", "path": "%APPDATA%\\Slack\\Cache", "description": "Slack application cache", "confirm": true},
-        {"name": "Zoom Cache", "path": "%APPDATA%\\Zoom\\data", "description": "Zoom application data cache", "confirm": true},
         {"name": "Spotify Cache", "path": "%LOCALAPPDATA%\\Spotify\\Data", "description": "Spotify downloaded data cache", "confirm": true},
         {"name": "Adobe Media Cache", "path": "%APPDATA%\\Adobe\\Common\\Media Cache Files", "description": "Adobe media cache files", "confirm": true}
       ]

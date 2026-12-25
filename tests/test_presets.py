@@ -1,6 +1,5 @@
 import json
 import os
-from pathlib import Path
 from unittest.mock import Mock
 
 from src import presets
@@ -65,7 +64,7 @@ def test_preset_store_returns_false_when_parent_cannot_be_created(
     def deny_creation(*_args, **_kwargs):
         raise OSError("denied")
 
-    monkeypatch.setattr(Path, "mkdir", deny_creation)
+    monkeypatch.setattr("src.presets.hold_path", deny_creation)
 
     assert store.save({"cache": True}) is False
 
@@ -74,12 +73,12 @@ def test_preset_store_cleans_temporary_file_after_replace_failure(
     tmp_path, monkeypatch
 ):
     store = PresetStore(tmp_path / "preset.json")
-    unlink_mock = Mock()
-    monkeypatch.setattr("src.presets.os.replace", Mock(side_effect=OSError("denied")))
-    monkeypatch.setattr(Path, "unlink", unlink_mock)
+    monkeypatch.setattr(
+        "src.windows_fs.replace_handle", Mock(side_effect=OSError("denied"))
+    )
 
     assert store.save({"cache": True}) is False
-    unlink_mock.assert_called_once_with(missing_ok=True)
+    assert not list(tmp_path.glob("*.tmp"))
 
 
 def test_preset_store_keeps_valid_entries_and_drops_invalid_ones(tmp_path):
@@ -95,7 +94,7 @@ def test_preset_store_keeps_valid_entries_and_drops_invalid_ones(tmp_path):
 def test_preset_store_rejects_bool_and_non_integer_versions(tmp_path):
     path = tmp_path / "preset.json"
     store = PresetStore(path)
-    for version in (True, 1.0, "1", -1):
+    for version in (True, 1.0, "1", -1, None):
         path.write_text(
             json.dumps({"version": version, "choices": {"a": True}}), encoding="utf-8"
         )
@@ -203,9 +202,83 @@ def test_preset_store_rejects_non_mapping_payloads_and_choices(tmp_path):
     assert presets._valid_choices(None) == {}
 
 
-def test_preset_backup_failure_does_not_block_saving(tmp_path, monkeypatch):
+def test_preset_backup_failure_preserves_newer_preset(tmp_path, monkeypatch):
     path = tmp_path / "preset.json"
-    path.write_text(json.dumps({"version": 99, "choices": {}}), encoding="utf-8")
-    monkeypatch.setattr("src.presets.shutil.copy2", Mock(side_effect=OSError("full")))
+    original = json.dumps({"version": 99, "choices": {}})
+    path.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(
+        "src.presets.write_local_file", Mock(side_effect=OSError("full"))
+    )
+
+    assert PresetStore(path).save({"a": True}) is False
+    assert path.read_text(encoding="utf-8") == original
+
+
+def test_preset_store_preserves_newer_preset_when_backup_differs(tmp_path):
+    path = tmp_path / "preset.json"
+    original = json.dumps({"version": 99, "choices": {}})
+    path.write_text(original, encoding="utf-8")
+    backup = tmp_path / "preset.v99.bak"
+    backup.write_text("different", encoding="utf-8")
+
+    assert PresetStore(path).save({"a": True}) is False
+    assert path.read_text(encoding="utf-8") == original
+    assert backup.read_text(encoding="utf-8") == "different"
+
+
+def test_preset_store_reuses_identical_backup_of_newer_preset(tmp_path):
+    path = tmp_path / "preset.json"
+    original = json.dumps({"version": 99, "choices": {}})
+    path.write_text(original, encoding="utf-8")
+    backup = tmp_path / "preset.v99.bak"
+    backup.write_text(original, encoding="utf-8")
 
     assert PresetStore(path).save({"a": True}) is True
+    assert backup.read_text(encoding="utf-8") == original
+    assert PresetStore(path).load() == {"a": True}
+
+
+def test_preset_store_releases_temporary_file_when_json_dump_fails(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "preset.json"
+    monkeypatch.setattr("src.presets.json.dumps", Mock(side_effect=ValueError("bad")))
+
+    assert PresetStore(path).save({"a": True}) is False
+    assert not path.exists()
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_preset_store_does_not_write_through_parent_junction(tmp_path):
+    import _winapi
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    original = outside / "preset.json"
+    original.write_text('{"version": 1, "choices": {"keep": true}}', encoding="utf-8")
+    junction = tmp_path / "redirected"
+    _winapi.CreateJunction(str(outside), str(junction))
+    store = PresetStore(junction / "preset.json")
+
+    assert store.load() is None
+    assert store.save({"delete": True}) is False
+    assert json.loads(original.read_text(encoding="utf-8"))["choices"] == {"keep": True}
+
+
+def test_preset_store_does_not_replace_valid_preset_with_oversized_json(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "preset.json"
+    choices = {"я" * 10: True}
+    original = json.dumps(
+        {"version": 1, "choices": choices}, ensure_ascii=False, separators=(",", ":")
+    )
+    path.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(presets, "MAX_PRESET_SIZE", 64)
+    store = PresetStore(path)
+
+    assert store.load() == choices
+    assert store.save(choices) is False
+    assert path.read_text(encoding="utf-8") == original
+    assert store.load() == choices
+    assert not list(tmp_path.glob("*.tmp"))

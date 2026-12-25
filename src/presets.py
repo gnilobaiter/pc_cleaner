@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
-import tempfile
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Optional
+from uuid import uuid4
 
-from src.config import get_appdata_dir
+from src.paths import get_appdata_dir
+from src.windows_fs import hold_path, read_local_file, write_local_file
 
 PRESET_SCHEMA_VERSION = 1
 MAX_PRESET_SIZE = 1024 * 1024
@@ -15,10 +15,10 @@ MAX_PRESET_SIZE = 1024 * 1024
 # Maps a schema version to the function that upgrades its payload to version + 1.
 # When PRESET_SCHEMA_VERSION is bumped, register the migration from the old version
 # here so presets saved by older releases keep working after an update.
-MIGRATIONS: Dict[int, Callable[[Dict[str, Any]], Dict[str, Any]]] = {}
+MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {}
 
 
-def _valid_choices(choices: Any) -> Dict[str, bool]:
+def _valid_choices(choices: Any) -> dict[str, bool]:
     if not isinstance(choices, dict):
         return {}
     return {
@@ -28,7 +28,7 @@ def _valid_choices(choices: Any) -> Dict[str, bool]:
     }
 
 
-def migrate_payload(payload: Any) -> Optional[tuple[Dict[str, Any], Optional[str]]]:
+def migrate_payload(payload: Any) -> Optional[tuple[dict[str, Any], Optional[str]]]:
     """Bring an older payload up to the current schema as far as possible.
 
     Returns (payload, outdated_from) where outdated_from describes the old schema, or
@@ -39,7 +39,7 @@ def migrate_payload(payload: Any) -> Optional[tuple[Dict[str, Any], Optional[str
     if not isinstance(payload, dict):
         return None
     version = payload.get("version")
-    if version is None:
+    if "version" not in payload:
         # Legacy file without a version: {"choices": {...}} or a flat {key: bool} map.
         if "choices" not in payload and payload:
             payload = {"choices": payload}
@@ -76,13 +76,14 @@ class PresetStore:
 
     def _read_payload(self) -> Any:
         try:
-            if not self.path.is_file() or self.path.stat().st_size > MAX_PRESET_SIZE:
-                return None
-            return json.loads(self.path.read_text(encoding="utf-8"))
+            with hold_path(self.path.parent) as parent:
+                return json.loads(
+                    read_local_file(self.path, MAX_PRESET_SIZE, parent).decode("utf-8")
+                )
         except (OSError, UnicodeError, ValueError, RecursionError):
             return None
 
-    def load(self) -> Optional[Dict[str, bool]]:
+    def load(self) -> Optional[dict[str, bool]]:
         self.warning = None
         migrated = migrate_payload(self._read_payload())
         if migrated is None:
@@ -103,48 +104,48 @@ class PresetStore:
             )
         return choices
 
-    def _preserve_newer_preset(self) -> None:
-        """Keep a preset written by a newer release instead of silently overwriting it."""
-        payload = self._read_payload()
+    def _preserve_newer_preset(self, parent: int) -> None:
+        try:
+            raw = read_local_file(self.path, MAX_PRESET_SIZE, parent)
+        except FileNotFoundError:
+            return
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (UnicodeError, ValueError, RecursionError):
+            return
         version = payload.get("version") if isinstance(payload, dict) else None
         if type(version) is not int or version <= PRESET_SCHEMA_VERSION:
             return
         backup = self.path.with_name(f"{self.path.stem}.v{version}.bak")
-        if not backup.exists():
-            try:
-                shutil.copy2(str(self.path), str(backup))
-            except OSError:
-                pass
+        try:
+            write_local_file(parent, backup.name, raw, max_size=MAX_PRESET_SIZE)
+        except FileExistsError:
+            if read_local_file(backup, MAX_PRESET_SIZE, parent) != raw:
+                raise OSError("Existing preset backup differs from the original")
 
-    def save(self, choices: Dict[str, bool]) -> bool:
+    def save(self, choices: dict[str, bool]) -> bool:
         if not all(
             isinstance(key, str) and isinstance(value, bool)
             for key, value in choices.items()
         ):
             return False
 
-        temporary_path: Optional[Path] = None
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            self._preserve_newer_preset()
             payload = {"version": PRESET_SCHEMA_VERSION, "choices": choices}
-            with tempfile.NamedTemporaryFile(
-                "w",
-                encoding="utf-8",
-                dir=str(self.path.parent),
-                prefix="preset-",
-                suffix=".tmp",
-                delete=False,
-            ) as temporary_file:
-                json.dump(payload, temporary_file, indent=2, sort_keys=True)
-                temporary_file.write("\n")
-                temporary_path = Path(temporary_file.name)
-            os.replace(str(temporary_path), str(self.path))
+            data = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode(
+                "utf-8"
+            )
+            if len(data) > MAX_PRESET_SIZE:
+                return False
+            with hold_path(self.path.parent, create=True) as parent:
+                self._preserve_newer_preset(parent)
+                write_local_file(
+                    parent,
+                    f"preset-{uuid4().hex}.tmp",
+                    data,
+                    replace=self.path.name,
+                    max_size=MAX_PRESET_SIZE,
+                )
             return True
         except (OSError, TypeError, ValueError):
-            if temporary_path is not None:
-                try:
-                    temporary_path.unlink(missing_ok=True)
-                except OSError:
-                    pass
             return False

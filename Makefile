@@ -11,16 +11,16 @@ endif
 LINT_PATHS := main.py src tests
 
 install: $(VENV_PYTHON)
-	$(VENV_PYTHON) -m pip install --upgrade pip
-	$(VENV_PYTHON) -m pip install -r requirements.txt
+	$(VENV_PYTHON) -m pip install --upgrade pip setuptools
+	$(VENV_PYTHON) -m pip install -e .
 
 install-test: $(VENV_PYTHON)
-	$(VENV_PYTHON) -m pip install --upgrade pip
-	$(VENV_PYTHON) -m pip install -r requirements-test.txt
+	$(VENV_PYTHON) -m pip install --upgrade pip setuptools
+	$(VENV_PYTHON) -m pip install -e ".[test]"
 
 install-build: $(VENV_PYTHON)
-	$(VENV_PYTHON) -m pip install --upgrade pip
-	$(VENV_PYTHON) -m pip install -r requirements-build.txt
+	$(VENV_PYTHON) -m pip install --upgrade pip setuptools
+	$(VENV_PYTHON) -m pip install -e ".[build]"
 
 $(VENV_PYTHON):
 	python -m venv .venv
@@ -44,7 +44,7 @@ all: build
 
 # Builds dist/PC_CLEANER.exe; never builds when a check fails.
 build: check install-build
-	$(VENV_PYTHON) -m PyInstaller --name PC_CLEANER --noconfirm --clean --onefile --uac-admin --add-data "src/cleanup_targets.json;src" main.py
+	$(VENV_PYTHON) -m PyInstaller --name PC_CLEANER --noconfirm --clean --onefile --uac-admin --copy-metadata pc-cleaner --add-data "src/cleanup_targets.json;src" main.py
 	@echo Build ready: dist/PC_CLEANER.exe
 
 clean:

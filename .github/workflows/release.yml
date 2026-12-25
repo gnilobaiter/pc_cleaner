@@ -6,61 +6,49 @@ on:
       - main
     paths:
       - 'src/**'
-      - 'requirements.txt'
-      - 'requirements-test.txt'
-      - 'requirements-build.txt'
       - 'main.py'
       - 'tests/**'
+      - 'Makefile'
+      - 'pyproject.toml'
+      - '.github/workflows/release.yml'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   check-commit-message:
     runs-on: ubuntu-latest
     outputs:
       should_build: ${{ steps.check_version_and_files.outputs.should_build }}
+      version: ${{ steps.check_version_and_files.outputs.version }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+          persist-credentials: false
 
-      - name: Debug commit message
-        run: |
-          echo "Commit message: ${{ github.event.head_commit.message }}"
-        shell: bash
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11.9'
 
-      - name: Check if commit message contains version and .py files changed
+      - name: Check commit message, version and changed files
         id: check_version_and_files
+        env:
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
-          # Check if commit message contains version
-          VERSION_FOUND=false
-          if echo "${{ github.event.head_commit.message }}" | grep -qE 'v[0-9]+\.[0-9]+\.[0-9]+'; then
-            VERSION_FOUND=true
-            echo "Version found in commit message."
+          CHANGED_FILES=$(git diff --name-only HEAD^ HEAD)
+          if MESSAGE_VERSIONS=$(grep -oP '(?<![[:alnum:].+-])v[0-9]+\.[0-9]+\.[0-9]+(?![[:alnum:].+-])' <<< "$COMMIT_MESSAGE") && grep -qE '(\.py$|^pyproject\.toml$)' <<< "$CHANGED_FILES"; then
+            CONFIG_VERSION=$(python -c 'import tomllib; print("v" + tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+            if [ -z "$CONFIG_VERSION" ] || ! grep -Fxq "$CONFIG_VERSION" <<< "$MESSAGE_VERSIONS"; then
+              echo "Commit message version does not match pyproject.toml"
+              exit 1
+            fi
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "version=$CONFIG_VERSION" >> "$GITHUB_OUTPUT"
           else
-            echo "No version found in commit message."
-          fi
-
-          # Check if .py files were changed
-          PY_FILES_CHANGED=false
-          git diff --name-only HEAD^ HEAD | grep -qE '\.py$'
-          if [ $? -eq 0 ]; then
-            PY_FILES_CHANGED=true
-            echo "Changed .py files found:"
-            git diff --name-only HEAD^ HEAD | grep -E '\.py$'
-          else
-            echo "No .py files changed."
-          fi
-
-          # Set should_build based on both conditions
-          if [ "$VERSION_FOUND" = "true" ] && [ "$PY_FILES_CHANGED" = "true" ]; then
-            echo "Both conditions met, proceeding with build."
-            echo "should_build=true" >> $GITHUB_OUTPUT
-          else
-            echo "Conditions not met, skipping build."
-            echo "should_build=false" >> $GITHUB_OUTPUT
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
           fi
         shell: bash
 
@@ -71,6 +59,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -78,7 +68,7 @@ jobs:
           python-version: '3.11.9'
 
       - name: Install test dependencies
-        run: python -m pip install -r requirements-test.txt
+        run: python -m pip install -e ".[test]"
         shell: powershell
 
       - name: Run Ruff
@@ -101,6 +91,8 @@ jobs:
     needs: [check-commit-message, tests]
     if: needs.check-commit-message.outputs.should_build == 'true'
     runs-on: windows-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout code
@@ -119,39 +111,8 @@ jobs:
 
       - name: Activate venv and install deps
         run: |
-          .venv\Scripts\python.exe -m pip install --upgrade pip
-          .venv\Scripts\pip.exe install -r requirements-build.txt
-        shell: powershell
-
-      - name: Extract VERSION from config.py
-        id: get_version
-        run: |
-          $VERSION = (Select-String -Path "src/config.py" -Pattern '^VERSION\s*=\s*"v[0-9]+\.[0-9]+\.[0-9]+"').Matches | ForEach-Object { $_.Value.Split('=')[1].Trim().Trim('"') }
-          if (-not $VERSION) {
-            Write-Error "Failed to extract VERSION from src/config.py or invalid format. Expected VERSION = \"v*.*.*\""
-            exit 1
-          }
-          Write-Host "Extracted VERSION: $VERSION"
-          "version=$VERSION" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-        shell: powershell
-
-      - name: Debug VERSION
-        run: |
-          Write-Host "VERSION: ${{ steps.get_version.outputs.version }}"
-        shell: powershell
-
-      - name: Check if tag exists and create if not
-        run: |
-          $VERSION = "${{ steps.get_version.outputs.version }}"
-          git fetch --tags
-          git rev-parse -q --verify "refs/tags/$VERSION"
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host "Creating tag $VERSION..."
-            git tag $VERSION
-            git push origin $VERSION
-          } else {
-            Write-Host "Tag $VERSION already exists, skipping..."
-          }
+          .venv\Scripts\python.exe -m pip install --upgrade pip setuptools
+          .venv\Scripts\python.exe -m pip install ".[build]"
         shell: powershell
 
       - name: Build EXE
@@ -161,6 +122,7 @@ jobs:
             --clean `
             --onefile `
             --uac-admin `
+            --copy-metadata pc-cleaner `
             --add-data "src/cleanup_targets.json;src" `
             main.py
         shell: powershell
@@ -171,13 +133,36 @@ jobs:
           move dist\PC_CLEANER.exe releases\PC_CLEANER.exe
         shell: cmd
 
+      - name: Verify or create release tag
+        env:
+          RELEASE_VERSION: ${{ needs.check-commit-message.outputs.version }}
+        run: |
+          $tag = "refs/tags/$env:RELEASE_VERSION"
+          git fetch --tags
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          git show-ref --verify --quiet $tag
+          if ($LASTEXITCODE -eq 0) {
+            $tagCommit = git rev-parse "$tag^{commit}"
+            if ($LASTEXITCODE -ne 0 -or $tagCommit -ne $env:GITHUB_SHA) {
+              throw "Release tag does not reference the commit being built"
+            }
+          } elseif ($LASTEXITCODE -eq 1) {
+            git tag $env:RELEASE_VERSION $env:GITHUB_SHA
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            git push origin $tag
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          } else {
+            exit 1
+          }
+        shell: powershell
+
       - name: Create or Update Release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tag_name: ${{ steps.get_version.outputs.version }}
-          name: PC Cleaner ${{ steps.get_version.outputs.version }}
+          tag_name: ${{ needs.check-commit-message.outputs.version }}
+          name: PC Cleaner ${{ needs.check-commit-message.outputs.version }}
           draft: false
           prerelease: false
           files: releases/PC_CLEANER.exe

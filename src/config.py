@@ -1,113 +1,23 @@
 from __future__ import annotations
 
-import ctypes
 import json
 import os
 import re
-import stat
 import sys
 from pathlib import Path
-from typing import Tuple
+from typing import Optional
 
-# This version is used by GitHub Actions and the CLI.
-VERSION = "v2.0.0"
+from src.paths import (
+    get_cleanup_variables,
+    is_local_absolute_path,
+    is_trusted_cleanup_path,
+)
 
-CleanupEntry = Tuple[str, str, str, bool]
-
-
-def _windows_directory() -> str:
-    if os.name != "nt":
-        return os.getenv("SystemRoot", "C:\\Windows")
-
-    buffer = ctypes.create_unicode_buffer(260)
-    if ctypes.windll.kernel32.GetWindowsDirectoryW(buffer, len(buffer)) == 0:
-        raise OSError("Unable to determine the Windows directory")
-    return buffer.value
-
-
-def _known_folder(csidl: int, fallback_env: str) -> str:
-    if os.name != "nt":
-        return os.getenv(fallback_env, "")
-
-    buffer = ctypes.create_unicode_buffer(260)
-    if ctypes.windll.shell32.SHGetFolderPathW(None, csidl, None, 0, buffer) != 0:
-        raise OSError("Unable to determine a Windows known folder")
-    return buffer.value
-
-
-def get_appdata_dir() -> Path:
-    return Path(_known_folder(0x1A, "APPDATA"))
-
-
-def get_trusted_roots() -> tuple[str, ...]:
-    windows_dir = _windows_directory()
-    return (
-        windows_dir,
-        _known_folder(0x28, "USERPROFILE"),
-        _known_folder(0x1C, "LOCALAPPDATA"),
-        _known_folder(0x1A, "APPDATA"),
-        _known_folder(0x23, "PROGRAMDATA"),
-    )
-
-
-def is_reparse_free_path(path: str, trusted_root: str) -> bool:
-    candidate = Path(os.path.abspath(path))
-    root = Path(os.path.abspath(trusted_root))
-    try:
-        relative_parts = candidate.relative_to(root).parts
-    except ValueError:
-        return False
-
-    current = root
-    for part in relative_parts:
-        current /= part
-        try:
-            path_stat = current.lstat()
-        except FileNotFoundError:
-            break
-        except OSError:
-            return False
-        attributes = getattr(path_stat, "st_file_attributes", 0)
-        if current.is_symlink() or attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-            return False
-    return True
-
-
-def is_trusted_cleanup_path(path: str, name: str = "") -> bool:
-    candidate = os.path.normcase(os.path.abspath(path))
-    windows_dir = _windows_directory()
-    system_drive = os.path.splitdrive(windows_dir)[0]
-    special_paths = {
-        "Windows.old": os.path.join(windows_dir, "..", "Windows.old"),
-        "Recycle Bin": os.path.join(system_drive + os.sep, "$Recycle.Bin"),
-    }
-    if name in special_paths:
-        expected = os.path.normcase(os.path.abspath(special_paths[name]))
-        return candidate == expected and is_reparse_free_path(
-            candidate, os.path.dirname(expected)
-        )
-
-    for root in get_trusted_roots():
-        if not root:
-            continue
-        trusted_root = os.path.normcase(os.path.abspath(root))
-        try:
-            if os.path.commonpath(
-                (candidate, trusted_root)
-            ) == trusted_root and is_reparse_free_path(candidate, trusted_root):
-                return True
-        except ValueError:
-            continue
-    return False
+CleanupEntry = tuple[str, str, str, bool]
 
 
 TARGETS_FILE = "cleanup_targets.json"
 _VARIABLE = re.compile(r"%(\w+)%")
-_VARIABLE_DEFAULTS = {
-    "SystemRoot": r"C:\Windows",
-    "SystemDrive": "C:",
-    "PROGRAMDATA": r"C:\ProgramData",
-}
 
 
 def _targets_path() -> Path:
@@ -115,13 +25,12 @@ def _targets_path() -> Path:
     return Path(base) / "src" if base else Path(__file__).resolve().parent
 
 
-def _expand(template: str) -> str:
-    """Expand %VAR% placeholders; an unset variable yields "" so the entry is dropped."""
+def _expand(template: str, variables: dict[str, str]) -> str:
     unresolved = False
 
     def replace(match: re.Match[str]) -> str:
         nonlocal unresolved
-        value = os.getenv(match.group(1)) or _VARIABLE_DEFAULTS.get(match.group(1), "")
+        value = variables.get(match.group(1), "")
         unresolved = unresolved or not value
         return value
 
@@ -134,9 +43,13 @@ def _load_targets() -> list[dict]:
     return [entry for group in payload["groups"] for entry in group["entries"]]
 
 
-def _expand_entry(target: dict) -> list[CleanupEntry]:
-    path = _expand(target["path"])
-    if not path:
+def _expand_entry(
+    target: dict, variables: Optional[dict[str, str]] = None
+) -> list[CleanupEntry]:
+    path = _expand(
+        target["path"], get_cleanup_variables() if variables is None else variables
+    )
+    if not path or not is_local_absolute_path(path):
         return []
     name = target["name"]
     description = target["description"]
@@ -146,7 +59,16 @@ def _expand_entry(target: dict) -> list[CleanupEntry]:
 
     base, _, pattern = path.partition("*")
     base_dir = Path(base)
-    matches = sorted(base_dir.glob("*" + pattern.replace("\\", "/")))
+    if not is_trusted_cleanup_path(str(base_dir)) or not base_dir.is_dir():
+        return []
+    try:
+        matches = sorted(
+            child / pattern.lstrip("\\/")
+            for child in base_dir.iterdir()
+            if is_trusted_cleanup_path(str(child)) and child.is_dir()
+        )
+    except OSError:
+        return []
     return [
         (
             f"{name} ({match.relative_to(base_dir).parts[0]})",
@@ -155,34 +77,45 @@ def _expand_entry(target: dict) -> list[CleanupEntry]:
             confirm,
         )
         for match in matches
-        if match.is_dir()
+        if is_trusted_cleanup_path(str(match), name) and match.is_dir()
     ]
 
 
 def _build_entries() -> list[CleanupEntry]:
-    local_appdata = os.getenv("LOCALAPPDATA", "")
-    user_temp = os.path.normcase(os.path.abspath(os.path.join(local_appdata, "Temp")))
+    variables = get_cleanup_variables()
+    entries = [
+        entry
+        for target in _load_targets()
+        for entry in _expand_entry(target, variables)
+    ]
+    seen_paths = {os.path.normcase(os.path.abspath(entry[1])) for entry in entries}
     extra_temp_entries: list[CleanupEntry] = []
     for variable in ("TEMP", "TMP"):
         value = os.getenv(variable, "")
-        normalized = os.path.normcase(os.path.abspath(value)) if value else ""
-        if not normalized or normalized == user_temp:
+        if not value or not is_local_absolute_path(value):
             continue
-        user_temp = normalized
+        normalized = os.path.normcase(os.path.abspath(value))
+        if any(
+            Path(existing) in (Path(normalized), *Path(normalized).parents)
+            or Path(normalized) in Path(existing).parents
+            for existing in seen_paths
+        ):
+            continue
+        seen_paths.add(normalized)
         extra_temp_entries.append(
             (
                 f"User Temp (%{variable}%)",
                 value,
-                f"Temporary files from the {variable} environment variable",
-                False,
+                f"Temporary files from the {variable} environment variable ({value})",
+                True,
             )
         )
 
-    entries: list[CleanupEntry] = []
-    for target in _load_targets():
-        entries.extend(_expand_entry(target))
-        if target["name"] == "User Temp":
-            entries.extend(extra_temp_entries)
+    user_temp_index = next(
+        (index + 1 for index, entry in enumerate(entries) if entry[0] == "User Temp"),
+        len(entries),
+    )
+    entries[user_temp_index:user_temp_index] = extra_temp_entries
     return entries
 
 
@@ -196,10 +129,8 @@ def get_temp_dirs() -> list[CleanupEntry]:
 
 
 def get_skipped_dirs() -> list[CleanupEntry]:
-    """Existing cleanup targets rejected by the trust check (outside trusted roots
-    or behind a junction/symlink), so they are reported instead of silently lost."""
     return [
         entry
         for entry in dict.fromkeys(_build_entries())
-        if os.path.isdir(entry[1]) and not is_trusted_cleanup_path(entry[1], entry[0])
+        if not is_trusted_cleanup_path(entry[1], entry[0])
     ]

@@ -31,112 +31,71 @@ def test_has_access_requires_existing_readable_and_writable_path(monkeypatch, tm
     assert not utils.has_access(tmp_path)
 
 
-def test_print_status_uses_fallback_without_colors(monkeypatch, capsys):
-    monkeypatch.setattr(utils, "USE_COLORS", False)
-    monkeypatch.setattr(utils, "_SUPPORTS_EMOJI", False)
-    error_emoji = next(
-        emoji for emoji, fallback in utils._EMOJI_FALLBACKS.items() if fallback == "[!]"
-    )
-
-    utils.print_status("failed", error=True, emoji=error_emoji)
-
-    assert "[!] failed" in capsys.readouterr().out
-
-
-def test_print_status_uses_colors_when_enabled(monkeypatch, capsys):
-    monkeypatch.setattr(utils, "USE_COLORS", True)
-    monkeypatch.setattr(utils, "_SUPPORTS_EMOJI", True)
-    monkeypatch.setattr(
-        utils,
-        "Fore",
-        Mock(GREEN="green", YELLOW="yellow", CYAN="cyan", RED="red", MAGENTA="magenta"),
-    )
-    monkeypatch.setattr(utils, "Style", Mock(RESET_ALL="reset"))
-
-    success_emoji = next(
-        emoji for emoji, fallback in utils._EMOJI_FALLBACKS.items() if fallback == "[+]"
-    )
-    utils.print_status("done", emoji=success_emoji)
-
-    output = capsys.readouterr().out
-    assert "green" in output
-    assert "done" in output
-    assert "reset" in output
-
-
 @pytest.mark.parametrize(
-    ("emoji", "expected_color"),
-    [("[❓]", "yellow"), ("[💽]", "cyan"), ("[🧹]", "magenta")],
+    ("emoji", "error", "label", "color"),
+    [
+        ("[✅]", False, "OK", "green"),
+        ("[❓]", False, "?", "yellow"),
+        ("[💽]", False, "INFO", "cyan"),
+        ("[🧹]", False, "INFO", "cyan"),
+        ("[✅]", True, "WARN", "red"),
+    ],
 )
-def test_print_status_selects_expected_color(
-    monkeypatch, capsys, emoji, expected_color
+def test_status_renders_literal_text_with_style(
+    monkeypatch, emoji, error, label, color
 ):
-    monkeypatch.setattr(utils, "USE_COLORS", True)
-    monkeypatch.setattr(utils, "_SUPPORTS_EMOJI", True)
+    from io import StringIO
+
+    from rich.color import ColorSystem
+    from rich.console import Console
+
+    output = StringIO()
     monkeypatch.setattr(
         utils,
-        "Fore",
-        Mock(
-            GREEN="green",
-            YELLOW="yellow",
-            CYAN="cyan",
-            RED="red",
-            MAGENTA="magenta",
+        "console",
+        Console(
+            file=output, force_terminal=True, color_system="standard", no_color=False
         ),
     )
-    monkeypatch.setattr(utils, "Style", Mock(RESET_ALL="reset"))
-
-    utils.print_status("status", emoji=emoji)
-
-    assert expected_color in capsys.readouterr().out
-
-
-def test_print_banner_without_colors(monkeypatch, capsys):
-    monkeypatch.setattr(utils, "USE_COLORS", False)
-
-    utils.print_banner()
-
-    output = capsys.readouterr().out
-    assert f"PC_CLEANER {utils.VERSION}" in output
-    assert "----" in output
+    utils.print_status("C:\\[red]cache", error=error, emoji=emoji)
+    rendered = output.getvalue()
+    assert label in rendered
+    assert "C:\\[red]cache" in rendered
+    style = utils.console.get_style(f"bold {color}")
+    assert style.render(f"{label:>4}  ", color_system=ColorSystem.STANDARD) in rendered
 
 
-def test_print_banner_with_colors(monkeypatch, capsys):
-    monkeypatch.setattr(utils, "USE_COLORS", True)
-    monkeypatch.setattr(utils, "Fore", Mock(RED="red"))
-    monkeypatch.setattr(utils, "Style", Mock(RESET_ALL="reset"))
+def test_banner_and_summary_show_version_and_size(capsys):
+    from importlib.metadata import version
 
     utils.print_banner()
-
+    utils.print_summary("Total data removed: 2.00 KB")
     output = capsys.readouterr().out
-    assert "red" in output
-    assert "reset" in output
+    assert f"PC_CLEANER v{version('pc-cleaner')}" in output
+    assert "Windows cleanup utility" in output
+    assert "Cleanup summary" in output
+    assert "Total data removed: 2.00 KB" in output
 
 
 @pytest.mark.parametrize(
-    "answers, expected", [(["Y"], True), (["n"], False), (["wrong", "y"], True)]
+    "answers, expected", [(["Y"], True), (["n"], False), (["wrong", "", "y"], True)]
 )
-def test_get_user_confirmation_retries_until_valid(monkeypatch, answers, expected):
+def test_get_user_confirmation_retries_until_valid(
+    monkeypatch, capsys, answers, expected
+):
     input_mock = Mock(side_effect=answers)
-    status_mock = Mock()
-    monkeypatch.setattr(utils, "input", input_mock, raising=False)
-    monkeypatch.setattr(utils, "print_status", status_mock)
-    monkeypatch.setattr(utils, "USE_COLORS", False)
-
-    assert utils.get_user_confirmation("Cache", "Description") is expected
+    monkeypatch.setattr(utils.console, "input", input_mock)
+    assert utils.get_user_confirmation("Cache [red]", "Description") is expected
     assert input_mock.call_count == len(answers)
+    output = capsys.readouterr().out
+    assert "Cache [red]" in output
+    assert "Description" in output
     if len(answers) > 1:
-        assert any(
-            call.args[0] == "Please enter 'y' or 'n'" and call.kwargs["error"] is True
-            for call in status_mock.call_args_list
-        )
+        assert output.count("Please enter 'y' or 'n'") == len(answers) - 1
 
 
 def test_get_yes_no_uses_custom_english_question(monkeypatch):
     input_mock = Mock(return_value="y")
-    monkeypatch.setattr(utils, "input", input_mock, raising=False)
-    monkeypatch.setattr(utils, "USE_COLORS", False)
-    monkeypatch.setattr(utils, "_SUPPORTS_EMOJI", False)
-
+    monkeypatch.setattr(utils.console, "input", input_mock)
     assert utils.get_yes_no("Use the last preset? (y/n): ") is True
-    assert input_mock.call_args.args[0] == "[?] Use the last preset? (y/n): "
+    assert input_mock.call_args.args[0].plain == "  ?  Use the last preset? (y/n): "

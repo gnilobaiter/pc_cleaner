@@ -1,12 +1,15 @@
 # PC Cleaner
 
-A Windows cleanup utility with guarded system cleanup, reusable presets, and a fully mocked test suite.
+A Windows cleanup utility with guarded system cleanup, reusable presets, and an isolated test suite.
 
 ## Features
 
+- Uses Rich for colored console output, confirmation panels, cleanup activity and a summary.
 - Cleans Windows, browser, application, development-tool, launcher, and graphics caches.
+- Deletes files in parallel batches and calculates the fallback size in a single traversal.
 - Removes JetBrains AF_UNIX socket reparse points without following links; protected directory junctions are skipped silently.
-- Empties Recycle Bins on all drives through the Windows Shell API.
+- Enumerates and opens files relative to checked directory handles, without changing read-only attributes.
+- Empties Recycle Bins on local drives through the Windows Shell API.
 - Flushes the DNS resolver cache.
 - Saves the last yes/no cleanup choices in `%APPDATA%\PC_CLEANER\preset.json` and offers to reuse them at the next launch.
 - Requires confirmation for cleanup that removes diagnostics, triggers large downloads/rebuilds, or has another meaningful side effect.
@@ -18,6 +21,8 @@ Download the latest `.exe` from [Releases](https://github.com/gnilobaiter/pc_cle
 ## Cleanup order
 
 Targets are presented in the following order. Dynamic Firefox and JetBrains entries are added only when matching profile/product directories exist; their prompts include the profile or product directory name.
+
+Redirected `TEMP` and `TMP` directories require confirmation, must be local trusted directories named `Temp` or `Tmp`, and cannot overlap another cleanup target. Windows and application folder paths are resolved through Windows APIs.
 
 ### Windows and system
 
@@ -72,8 +77,8 @@ Targets are presented in the following order. Dynamic Firefox and JetBrains entr
 | Ruff Cache | `%USERPROFILE%\.cache\ruff` | No |
 | Mypy Cache | `%USERPROFILE%\.mypy_cache` | No |
 | pip Cache | `%LOCALAPPDATA%\pip\cache` | No |
-| uv Cache | `%LOCALAPPDATA%\uv\cache` | No |
-| Poetry Cache | `%LOCALAPPDATA%\pypoetry\Cache` | No |
+| Poetry Artifact Cache | `%LOCALAPPDATA%\pypoetry\Cache\artifacts` | No |
+| Poetry Repository Cache | `%LOCALAPPDATA%\pypoetry\Cache\cache` | No |
 | npm Cache | `%LOCALAPPDATA%\npm-cache` | No |
 | Yarn Cache | `%LOCALAPPDATA%\Yarn\Cache` | No |
 | pnpm Cache | `%LOCALAPPDATA%\pnpm-cache` | No |
@@ -85,7 +90,6 @@ Targets are presented in the following order. Dynamic Firefox and JetBrains entr
 | Cargo Registry Cache | `%USERPROFILE%\.cargo\registry\cache` | Yes |
 | Gradle Cache | `%USERPROFILE%\.gradle\caches` | Yes |
 | Gradle Temp | `%USERPROFILE%\.gradle\.tmp` | Yes |
-| Visual Studio Cache | `%LOCALAPPDATA%\Microsoft\VisualStudio` | Yes |
 | VS Code Cache | `%APPDATA%\Code\Cache` | No |
 | VS Code Cached Data | `%APPDATA%\Code\CachedData` | No |
 | VS Code Logs | `%APPDATA%\Code\logs` | No |
@@ -100,7 +104,6 @@ Targets are presented in the following order. Dynamic Firefox and JetBrains entr
 | Discord Code Cache | `%APPDATA%\discord\Code Cache` | Yes |
 | Teams Cache | `%APPDATA%\Microsoft\Teams\Cache` | Yes |
 | Slack Cache | `%APPDATA%\Slack\Cache` | Yes |
-| Zoom Cache | `%APPDATA%\Zoom\data` | Yes |
 | Spotify Cache | `%LOCALAPPDATA%\Spotify\Data` | Yes |
 | Adobe Media Cache | `%APPDATA%\Adobe\Common\Media Cache Files` | Yes |
 
@@ -125,14 +128,25 @@ Targets are presented in the following order. Dynamic Firefox and JetBrains entr
 
 ## Development
 
-Requirements: Python 3.8+ for the application and Python 3.10+ for the test toolchain.
+Requirements: Python 3.9+ for the application and Python 3.11+ for the test toolchain.
 
 ```powershell
 git clone https://github.com/gnilobaiter/pc_cleaner
 cd pc_cleaner
-python -m pip install -r requirements.txt
+python -m pip install -e .
 python main.py
 ```
+
+### Source layout
+
+- `src/cleaner.py` coordinates cleanup, confirmations, and saved presets.
+- `src/cleanup/filesystem.py` handles file and directory cleanup.
+- `src/cleanup/windows.py` handles Recycle Bin and disk space queries through Windows APIs.
+- `src/config.py` loads cleanup targets from `src/cleanup_targets.json`.
+- `src/paths.py` resolves Windows folders and checks trusted paths.
+- `src/windows_fs.py` implements handle-based file operations and directory protection.
+- `src/windows_native.py` defines native Windows API bindings.
+- `src/presets.py` manages saved cleanup choices.
 
 ### Checks and build
 
@@ -146,6 +160,10 @@ make build    # checks first, then PyInstaller; never builds when a check fails
 make clean    # remove build artifacts and caches
 ```
 
-The executable is created at `dist\PC_CLEANER.exe`. The cleanup list lives in `src/cleanup_targets.json` (path templates with `%VAR%` placeholders, optional `*` for per-profile folders) and is bundled into the exe with `--add-data`.
+The executable is created at `dist\PC_CLEANER.exe`. The cleanup list lives in `src/cleanup_targets.json` (path templates with `%VAR%` placeholders, optional `*` for per-profile folders) and is bundled into the exe with `--add-data`. Project metadata from `pyproject.toml` is bundled with `--copy-metadata pc-cleaner`.
 
 All destructive filesystem deletion, Recycle Bin, DNS, input, preset, and CLI effects are isolated or mocked.
+
+## Releases
+
+The workflow runs on pushes to `main` that touch source files, tests, `pyproject.toml`, the Makefile or the release workflow. An EXE release requires the final commit to change a Python file or `pyproject.toml` and include a stable version string in its commit message matching the project version, such as `v2.1.0`. All checks must pass. An existing tag must point to the commit being built.

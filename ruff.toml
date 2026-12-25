@@ -1,4 +1,0 @@
-target-version = "py38"
-
-[lint]
-ignore = ["UP006", "UP045"]
