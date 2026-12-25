@@ -82,7 +82,6 @@ class RecycleBinCleaner:
                     f"Could not inspect Recycle Bin on {root} "
                     f"(HRESULT {self._hresult(query_result)})",
                     error=True,
-                    emoji="[❗]",
                 )
                 continue
 
@@ -113,7 +112,6 @@ class RecycleBinCleaner:
                     f"Could not empty Recycle Bin on {root} "
                     f"(HRESULT {self._hresult(empty_result)})",
                     error=True,
-                    emoji="[❗]",
                 )
 
         if queried_drives == 0:

@@ -98,9 +98,9 @@ def test_print_status_delegates_to_shared_utility(monkeypatch):
     status_mock = Mock()
     monkeypatch.setattr("src.cleaner.print_status", status_mock)
 
-    Cleaner().print_status("message", error=True, emoji="[❗]")
+    Cleaner().print_status("message", error=True)
 
-    status_mock.assert_called_once_with("message", error=True, emoji="[❗]")
+    status_mock.assert_called_once_with("message", error=True, success=False)
 
 
 def test_prepare_preset_uses_saved_choices_after_english_prompt(monkeypatch):

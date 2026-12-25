@@ -61,7 +61,6 @@ class FolderCleaner:
                 if self._skipped_items:
                     self.print_status(
                         f"Skipped {self._skipped_items} item(s) in use or protected in {folder}",
-                        emoji="[💽]",
                     )
                 if not fallback_size or free_before is None:
                     return fallback_size
@@ -155,7 +154,6 @@ class FolderCleaner:
                 self.print_status(
                     f"Error processing {directory / entry.name}: {error}",
                     error=True,
-                    emoji="[❗]",
                 )
         return complete, size
 

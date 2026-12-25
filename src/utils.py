@@ -10,17 +10,14 @@ from rich.text import Text
 
 console = Console()
 
-_STATUS_STYLES = {
-    "[✅]": ("OK", "green"),
-    "[❓]": ("?", "yellow"),
-    "[💽]": ("INFO", "cyan"),
-}
 
-
-def print_status(message: str, error: bool = False, emoji: str = "[🧹]") -> None:
-    label, color = (
-        ("WARN", "red") if error else _STATUS_STYLES.get(emoji, ("INFO", "cyan"))
-    )
+def print_status(message: str, error: bool = False, success: bool = False) -> None:
+    if error:
+        label, color = "WARN", "red"
+    elif success:
+        label, color = "OK", "green"
+    else:
+        label, color = "INFO", "cyan"
     line = Text()
     line.append(f"{label:>4}  ", style=f"bold {color}")
     line.append(message)
@@ -79,4 +76,4 @@ def get_yes_no(question: str) -> bool:
         )
         if choice in ("y", "n"):
             return choice == "y"
-        print_status("Please enter 'y' or 'n'", error=True, emoji="[❗]")
+        print_status("Please enter 'y' or 'n'", error=True)

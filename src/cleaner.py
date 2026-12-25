@@ -32,9 +32,9 @@ class Cleaner:
         self._use_preset = False
 
     def print_status(
-        self, message: str, error: bool = False, emoji: str = "[🧹]"
+        self, message: str, error: bool = False, success: bool = False
     ) -> None:
-        print_status(message, error=error, emoji=emoji)
+        print_status(message, error=error, success=success)
 
     def clear_folder(self, folder: Path, name: str) -> int:
         return FolderCleaner(self.dry_run, self.print_status).clear_folder(folder, name)
@@ -55,11 +55,11 @@ class Cleaner:
         saved_choices = self.preset_store.load()
         warning = getattr(self.preset_store, "warning", None)
         if saved_choices is not None and isinstance(warning, str):
-            self.print_status(warning, error=True, emoji="[❗]")
+            self.print_status(warning, error=True)
         if saved_choices is not None and get_yes_no("Use the last preset? (y/n): "):
             self._preset_choices = saved_choices
             self._use_preset = True
-            self.print_status("Using the last saved preset\n", emoji="[💽]")
+            self.print_status("Using the last saved preset\n")
         else:
             self._preset_choices = {}
             self._use_preset = False
@@ -68,9 +68,7 @@ class Cleaner:
         if self.preset_store is None:
             self.preset_store = PresetStore()
         if not self.preset_store.save(self._preset_choices):
-            self.print_status(
-                "Could not save the cleanup preset", error=True, emoji="[❗]"
-            )
+            self.print_status("Could not save the cleanup preset", error=True)
 
     def flush_dns(self, should_flush: Optional[bool] = None) -> None:
         if self.dry_run:
@@ -80,10 +78,10 @@ class Cleaner:
                 "DNS Cache", "Flush DNS resolver cache"
             )
         if not should_flush:
-            self.print_status("Skipping DNS Flush\n", emoji="[💽]")
+            self.print_status("Skipping DNS Flush\n")
             return
 
-        self.print_status("Flushing DNS cache...", emoji="[💽]")
+        self.print_status("Flushing DNS cache...")
         try:
             system_directory = get_system_directory()
             subprocess.run(
@@ -91,9 +89,9 @@ class Cleaner:
                 check=True,
                 cwd=system_directory,
             )
-            self.print_status("DNS cache flushed successfully\n", emoji="[✅]")
+            self.print_status("DNS cache flushed successfully\n", success=True)
         except (subprocess.CalledProcessError, OSError):
-            self.print_status("Failed to flush DNS cache.\n", error=True, emoji="[❗]")
+            self.print_status("Failed to flush DNS cache.\n", error=True)
 
     def run(self) -> None:
         self._prepare_preset()
@@ -101,17 +99,16 @@ class Cleaner:
             self.print_status(
                 f"Skipping {name} ({path}): unsafe cleanup path or behind a junction/symlink",
                 error=True,
-                emoji="[❗]",
             )
         for name, path, description, needs_confirmation in get_temp_dirs():
             if needs_confirmation:
                 key = cleanup_choice_key(name, path)
                 if not self._choose(key, name, description):
-                    self.print_status(f"Skipping {name}\n", emoji="[💽]")
+                    self.print_status(f"Skipping {name}\n")
                     continue
 
             action = "Estimating" if self.dry_run else "Cleaning"
-            self.print_status(f"{action} {name} ({path})...", emoji="[💽]")
+            self.print_status(f"{action} {name} ({path})...")
             try:
                 with console.status(f"{action}...", spinner="line"):
                     size = (
@@ -120,14 +117,12 @@ class Cleaner:
                         else self.clear_folder(Path(path), name)
                     )
             except OSError as error:
-                self.print_status(
-                    f"Failed to clean {name}: {error}", error=True, emoji="[❗]"
-                )
+                self.print_status(f"Failed to clean {name}: {error}", error=True)
                 continue
             self.total_deleted_size += size
             action = "Estimated" if self.dry_run else "Removed"
             self.print_status(
-                f"{action} {convert_size(size)} from {name}\n", emoji="[✅]"
+                f"{action} {convert_size(size)} from {name}\n", success=True
             )
 
         if not self.dry_run:

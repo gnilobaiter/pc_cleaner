@@ -32,17 +32,16 @@ def test_has_access_requires_existing_readable_and_writable_path(monkeypatch, tm
 
 
 @pytest.mark.parametrize(
-    ("emoji", "error", "label", "color"),
+    ("success", "error", "label", "color"),
     [
-        ("[✅]", False, "OK", "green"),
-        ("[❓]", False, "?", "yellow"),
-        ("[💽]", False, "INFO", "cyan"),
-        ("[🧹]", False, "INFO", "cyan"),
-        ("[✅]", True, "WARN", "red"),
+        (True, False, "OK", "green"),
+        (False, False, "INFO", "cyan"),
+        (False, True, "WARN", "red"),
+        (True, True, "WARN", "red"),
     ],
 )
 def test_status_renders_literal_text_with_style(
-    monkeypatch, emoji, error, label, color
+    monkeypatch, success, error, label, color
 ):
     from io import StringIO
 
@@ -57,7 +56,7 @@ def test_status_renders_literal_text_with_style(
             file=output, force_terminal=True, color_system="standard", no_color=False
         ),
     )
-    utils.print_status("C:\\[red]cache", error=error, emoji=emoji)
+    utils.print_status("C:\\[red]cache", error=error, success=success)
     rendered = output.getvalue()
     assert label in rendered
     assert "C:\\[red]cache" in rendered
